@@ -373,7 +373,9 @@ class CostData(ExtraStoredData):
                 if isinstance(since, str) and total is not None
                 else None
             ),
-            last_reading=finite(data.get("last_reading")),
+            # Older versions could store the 0 of a failed meter read. Pricing
+            # from there would charge the whole register.
+            last_reading=finite(data.get("last_reading")) or None,
             last_time=(
                 dt_util.parse_datetime(last_time)
                 if isinstance(last_time, str)
