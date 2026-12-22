@@ -128,6 +128,20 @@ A value the meter hasn't sent yet (`""` or `"-"`) shows as *unknown*. When the
 gateway can't be reached, entities show *unavailable* and *Connected* turns
 off. In MQTT mode that happens after 10 minutes without data.
 
+**Zero readings.** When the gateway fails to read the meter it can send `0`.
+Home Assistant would take that for a new meter and count the whole register
+again once the real value returns. So a `0` for heat energy, volume, operating
+hours or the volume-weighted temperatures counts as a missing value and shows
+as *unknown*. If heat energy, volume and operating hours are all `0` or
+missing, every meter value of that reading is dropped. A `0` for power, flow or
+cooling energy in a good reading is kept. A brand-new meter shows *unknown*
+until it has counted something.
+
+Spikes recorded before this was handled stay in the statistics. Correct them
+under *Developer tools → Statistics* (the ramp icon next to the sensor), and do
+that before running the [backfill action](#history-the-backfill-action), which
+prices whatever the statistics contain.
+
 ## Cost tracking
 
 Cost tracking is optional and off by default. Turn it on under *Configure*. It

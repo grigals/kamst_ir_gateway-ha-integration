@@ -93,6 +93,27 @@ for _suffix in ("_m", "_y"):
     FIELD_TYPES.update({f"{name}{_suffix}": FieldType.NUMBER for name in _STAT_NUMBERS})
     FIELD_TYPES.update({f"{name}{_suffix}": FieldType.DATE for name in _STAT_DATES})
 
+GATEWAY_FIELDS = frozenset(
+    {
+        "mac_address",
+        "gateway_model",
+        "startup_time",
+        "firmware_running",
+        "firmware_available",
+        "firmware_update_available",
+        "wifi_rssi",
+        "mqtt_configured",
+        "mqtt_server",
+    }
+)
+# Registers that only count up. When the gateway fails to read the meter it can
+# send 0 for them. Statistics take a fall to 0 for a new meter and count the
+# whole register again when the real value returns, so 0 is taken as missing.
+# A meter that is really new shows unknown until it has counted something.
+# cooling_energy is not in here: it stays at 0 on a meter that only heats.
+MAIN_REGISTERS = frozenset({"heat_energy", "volume", "hourcounter"})
+COUNTING_REGISTERS = MAIN_REGISTERS | {"temp1xm3", "temp2xm3"}
+
 
 class KamstirError(Exception):
     """Base error for the gateway client."""
@@ -262,14 +283,32 @@ class KamstirParser:
     def parse(self, raw: Mapping[str, Any]) -> dict[str, Any]:
         """Parse a full payload. Unknown keys are dropped, missing keys are absent.
 
-        MQTT field names are mapped to their REST names first.
+        MQTT field names are mapped to their REST names first. Zeros from a
+        failed meter read become ``None``; see ``_drop_failed_read``.
         """
         parsed: dict[str, Any] = {}
         for name, value in raw.items():
             field = canonical_field(name)
             if field in FIELD_TYPES:
                 parsed[field] = self.parse_field(field, value)
+        self._drop_failed_read(parsed)
         return parsed
+
+    @staticmethod
+    def _drop_failed_read(parsed: dict[str, Any]) -> None:
+        """Set values that come from a failed meter read to ``None``.
+
+        A counting register at 0 is dropped on its own. If no main register
+        has a value and at least one is 0, the whole read failed, and the
+        zeros for power, temperatures and so on are not real either.
+        """
+        main = [parsed.get(field) for field in MAIN_REGISTERS]
+        failed = 0 in main and not any(main)
+        for field, value in parsed.items():
+            if (failed and field not in GATEWAY_FIELDS) or (
+                field in COUNTING_REGISTERS and value == 0
+            ):
+                parsed[field] = None
 
 
 class KamstirClient:

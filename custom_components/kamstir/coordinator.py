@@ -210,8 +210,9 @@ class MqttCoordinator(KamstirCoordinator):
             return
         pending, self._pending = self._pending, {}
         self.raw.update(pending)
-        data = dict(self.data or {})
-        data.update(self.parser.parse(pending))
+        # Parse everything known, not only the new fields: a failed meter read
+        # is recognised by looking at several fields together.
+        data = self.parser.parse(self.raw)
         if not self.last_update_success and self.last_seen is not None:
             _LOGGER.info("MQTT data from %s is arriving again", self.name)
         self._mark_seen()
